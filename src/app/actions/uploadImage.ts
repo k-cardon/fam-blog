@@ -2,6 +2,7 @@
 
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { getUserEmail } from "@/lib/auth";
 
 const s3Client = new S3Client({
   region: process.env.AWS_REGION,
@@ -12,6 +13,10 @@ const s3Client = new S3Client({
 });
 
 export async function uploadImage(formData: FormData) {
+  if (!(await getUserEmail())) {
+    throw new Error('Please sign in');
+  }
+
   const file = formData.get('file') as File;
   if (!file) {
     throw new Error('No file uploaded');

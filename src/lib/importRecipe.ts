@@ -1,0 +1,189 @@
+import http from "node:http";
+import https from "node:https";
+import dns from "node:dns";
+import net from "node:net";
+import zlib from "node:zlib";
+
+export type ImportedRecipe = {
+  title: string;
+  ingredients: string[];
+  instructions: string;
+  link: string;
+};
+
+// An error whose message is safe to show to the user.
+export class ImportError extends Error {}
+
+const MAX_BYTES = 5 * 1024 * 1024;
+const TIMEOUT_MS = 8000;
+const MAX_REDIRECTS = 3;
+
+const blocked = new net.BlockList();
+for (const [address, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
+  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
+  ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+  ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3],
+] as [string, number][]) {
+  blocked.addSubnet(address, prefix, "ipv4");
+}
+for (const [address, prefix] of [
+  ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20],
+] as [string, number][]) {
+  blocked.addSubnet(address, prefix, "ipv6");
+}
+const publicIpv6 = new net.BlockList();
+publicIpv6.addSubnet("2000::", 3, "ipv6");
+
+export function isPublicAddress(address: string): boolean {
+  const family = net.isIP(address);
+  if (family === 4) return !blocked.check(address, "ipv4");
+  if (family === 6) return publicIpv6.check(address, "ipv6") && !blocked.check(address, "ipv6");
+  return false;
+}
+
+// Checked at connection time, so a hostname can't switch to a private address after validation.
+const publicLookup: net.LookupFunction = (hostname, options, callback) => {
+  dns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "", 4);
+    if (!addresses.length || !addresses.every(({ address }) => isPublicAddress(address))) {
+      return callback(new ImportError("That address can't be imported."), "", 4);
+    }
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0].address, addresses[0].family);
+  });
+};
+
+function parseUrl(input: string, base?: URL): URL {
+  let url: URL;
+  try {
+    url = new URL(input, base);
+  } catch {
+    throw new ImportError("Enter a full recipe link, starting with https://");
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (
+    !["http:", "https:"].includes(url.protocol) || url.port || url.username || url.password ||
+    (net.isIP(host) && !isPublicAddress(host))
+  ) {
+    throw new ImportError("That address can't be imported.");
+  }
+  return url;
+}
+
+function decompress(body: Buffer, encoding?: string): Buffer {
+  const options = { maxOutputLength: MAX_BYTES };
+  if (encoding === "gzip") return zlib.gunzipSync(body, options);
+  if (encoding === "deflate") return zlib.inflateSync(body, options);
+  if (encoding === "br") return zlib.brotliDecompressSync(body, options);
+  return body;
+}
+
+function request(url: URL, signal: AbortSignal): Promise<{ redirect?: string; html: string }> {
+  return new Promise((resolve, reject) => {
+    const client = url.protocol === "https:" ? https : http;
+    const req = client.get(url, {
+      agent: false,
+      lookup: publicLookup,
+      signal,
+      headers: { Accept: "text/html", "Accept-Encoding": "gzip, br", "User-Agent": "Mozilla/5.0 (compatible; RecipeImporter/1.0)" },
+    }, (res) => {
+      const status = res.statusCode || 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.destroy();
+        return resolve({ redirect: res.headers.location, html: "" });
+      }
+      if (status !== 200) {
+        res.destroy();
+        return reject(new ImportError("That site wouldn't share the page. Please enter the recipe by hand."));
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_BYTES) return res.destroy(new ImportError("That page is too large to import."));
+        chunks.push(chunk);
+      });
+      res.on("error", reject);
+      res.on("end", () => {
+        try {
+          resolve({ html: decompress(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8") });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+    req.on("error", reject);
+  });
+}
+
+const entities: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", deg: "°",
+  frac12: "½", frac14: "¼", frac34: "¾", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘",
+};
+
+function lines(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  return value
+    .replace(/<br\s*\/?>|<\/(p|li|div)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (match, code: string) => {
+      if (code[0] !== "#") return entities[code.toLowerCase()] ?? match;
+      const point = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : match;
+    })
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+function findRecipe(node: any): any {
+  if (!node || typeof node !== "object") return null;
+  if (!Array.isArray(node) && [node["@type"]].flat().includes("Recipe")) return node;
+  for (const child of Object.values(node)) {
+    const found = findRecipe(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+function steps(node: any): string[] {
+  if (Array.isArray(node)) return node.flatMap(steps);
+  if (typeof node === "string") return lines(node);
+  if (!node || typeof node !== "object") return [];
+  if (node.itemListElement) return steps(node.itemListElement);
+  const text = lines(node.text || node.name).join(" ");
+  return text ? [text] : [];
+}
+
+// Most recipe sites embed schema.org Recipe data for search engines.
+export function parseRecipe(html: string, link: string): ImportedRecipe {
+  const scripts = Array.from(html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi));
+  for (const [, json] of scripts) {
+    let recipe: any;
+    try {
+      recipe = findRecipe(JSON.parse(json));
+    } catch {
+      continue;
+    }
+    if (!recipe) continue;
+    const title = lines(recipe.name).join(" ");
+    const ingredients = [recipe.recipeIngredient ?? recipe.ingredients ?? []].flat()
+      .map((item) => lines(item).join(" "))
+      .filter(Boolean);
+    const instructions = steps(recipe.recipeInstructions).join("\n");
+    if (title && (ingredients.length || instructions)) return { title, ingredients, instructions, link };
+  }
+  throw new ImportError("No recipe found on that page. Please enter it by hand.");
+}
+
+export async function importRecipe(input: string): Promise<ImportedRecipe> {
+  let url = parseUrl(input);
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  for (let i = 0; i <= MAX_REDIRECTS; i++) {
+    const { redirect, html } = await request(url, signal);
+    if (!redirect) return parseRecipe(html, url.href);
+    url = parseUrl(redirect, url);
+  }
+  throw new ImportError("That link redirects too many times.");
+}

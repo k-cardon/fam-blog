@@ -2,14 +2,14 @@ import Container from "@/app/_components/container";
 import { HeroRecipe } from "@/app/_components/hero-recipe";
 import { Intro } from "@/app/_components/intro";
 import { MoreRecipes } from "@/app/_components/more-recipes";
-import { getServerSession } from "next-auth";
 import { Recipe } from "@/interfaces/recipe";
-import { getAllRecipes } from "@/lib/getAllRecipes";
+import { getUserEmail } from "@/lib/auth";
+import { getRecipes } from "@/lib/recipes";
 import { redirect } from "next/navigation";
 
 export default async function Home() {
-  const session = await getServerSession();
-  if (!session || !session.user) {
+  const userEmail = await getUserEmail();
+  if (!userEmail) {
     redirect("/api/auth/signin");
   }
 
@@ -17,7 +17,7 @@ export default async function Home() {
   let error: string | null = null;
 
   try {
-    allRecipes = await getAllRecipes();
+    allRecipes = await getRecipes(userEmail);
     allRecipes.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   } catch (e) {
     console.error("Failed to fetch recipes:", e);

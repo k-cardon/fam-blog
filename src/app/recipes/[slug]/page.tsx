@@ -1,26 +1,20 @@
 import { notFound, redirect } from "next/navigation";
 import Container from "@/app/_components/container";
 import Header from "@/app/_components/header";
+import { KeepAwakeButton } from "@/app/_components/keep-awake-button";
 import { PostBody } from "@/app/_components/post-body";
 import { PostHeader } from "@/app/_components/post-header";
-import { Recipe as RecipeType } from "@/interfaces/recipe";
-import { getBaseUrl } from '@/lib/getBaseUrl';
-import { getServerSession } from "next-auth";
+import { getUserEmail } from "@/lib/auth";
+import { getRecipe } from "@/lib/recipes";
 import Link from "next/link";
 
-async function getRecipeBySlug(slug: string): Promise<RecipeType | null> {
-  const res = await fetch(`${getBaseUrl()}/api/recipes?slug=${slug}`);
-  if (!res.ok) return null;
-  return res.json();
-}
-
 export default async function Recipe({ params }: Params) {
-  const session = await getServerSession();
-  if (!session || !session.user) {
+  const userEmail = await getUserEmail();
+  if (!userEmail) {
     redirect("/api/auth/signin");
   }
 
-  const recipe = await getRecipeBySlug(params.slug);
+  const recipe = await getRecipe(params.slug, userEmail);
 
   if (!recipe) {
     return notFound();
@@ -38,6 +32,7 @@ export default async function Recipe({ params }: Params) {
             author={recipe.author}
           />
           <div className='text-center text-2xl font-bold'>{recipe.title}</div>
+          <KeepAwakeButton />
           <div className="mt-8 max-w-xl mx-auto">
             <h2 className="text-2xl font-bold mb-4 pl-5">Ingredients</h2>
             <ul className="list-none list-inside pl-10">
@@ -63,11 +58,13 @@ export default async function Recipe({ params }: Params) {
             </div>
           )}
 
-          <div className="mt-8 max-w-xl mx-auto pl-10">
-            <Link href={`/update/${params.slug}`} className="text-green-600 hover:underline">
-              Update recipe
-            </Link>
-          </div>
+          {recipe.canEdit && (
+            <div className="mt-8 max-w-xl mx-auto pl-10">
+              <Link href={`/update/${params.slug}`} className="text-green-600 hover:underline">
+                Update recipe
+              </Link>
+            </div>
+          )}
 
           <div className="mt-8 max-w-xl mx-auto pl-5">
             <h2 className="text-2xl font-bold mb-4">Tags</h2>

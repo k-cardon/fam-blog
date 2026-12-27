@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
+import { getUserEmail } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { toRecipe } from '@/lib/recipes';
 
-export async function PUT(req: Request) {
-  const { slug, title, ingredients, instructions, notes, author, link, image, tags } = await req.json();
-
-  if (!slug) {
-    return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+export async function PUT(req: Request, { params }: { params: { slug: string } }) {
+  const userEmail = await getUserEmail();
+  if (!userEmail) {
+    return NextResponse.json({ error: 'Please sign in' }, { status: 401 });
   }
+
+  // The URL identifies the recipe; the form's slug changes whenever the title does.
+  const { slug } = params;
+  const { title, ingredients, instructions, notes, author, link, image, tags } = await req.json();
 
   try {
     const existingRecipe = await prisma.recipe.findUnique({
@@ -15,6 +20,10 @@ export async function PUT(req: Request) {
 
     if (!existingRecipe) {
       return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
+    }
+
+    if (existingRecipe.ownerEmail !== userEmail) {
+      return NextResponse.json({ error: 'You can only edit your own recipes' }, { status: 403 });
     }
 
     const updatedRecipe = await prisma.recipe.update({
@@ -31,7 +40,7 @@ export async function PUT(req: Request) {
       },
     });
 
-    return NextResponse.json(updatedRecipe, { status: 200 });
+    return NextResponse.json(toRecipe(updatedRecipe, userEmail), { status: 200 });
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: 'An error occurred while updating the recipe' }, { status: 500 });

@@ -23,6 +23,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [importUrl, setImportUrl] = useState<string>('');
+  const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isUpdating, setIsUpdating] = useState(!!existingRecipe);
 
 
@@ -83,6 +85,36 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
         ? prevSelected.filter((t) => t !== tag) // Deselect tag
         : [...prevSelected, tag] // Select tag
     );
+  };
+
+  const handleImport = async () => {
+    setIsImporting(true);
+    setError(null);
+    setSuccessMessage(null);
+
+    try {
+      const res = await fetch('/api/import-recipe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: importUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+
+      setTitle(data.title);
+      setSlug(generateSlug(data.title));
+      setIngredients(data.ingredients.length ? data.ingredients.map((ing: string) => {
+        const [amount, ...nameParts] = ing.split(' ');
+        return { amount, name: nameParts.join(' ') };
+      }) : [{ amount: '', name: '' }]);
+      setInstructions(data.instructions);
+      setLink(data.link);
+      setSuccessMessage('Recipe imported. Check it over, add an author and tags, then create it.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not import that recipe');
+    } finally {
+      setIsImporting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -205,6 +237,29 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
   return (
     <div className="max-w-3xl mx-auto p-6 bg-white shadow-lg rounded-lg">
 <h1 className="text-2xl font-bold text-center m-4">{isUpdating ? 'Update Recipe' : 'Create a New Recipe'}</h1>      
+      {!isUpdating && (
+        <div className="mb-6">
+          <label htmlFor="importUrl" className="block text-sm font-medium text-gray-700 mb-1">Import from a link (optional)</label>
+          <div className="flex gap-2">
+            <input
+              type="url"
+              id="importUrl"
+              value={importUrl}
+              onChange={(e) => setImportUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+            />
+            <button
+              type="button"
+              onClick={handleImport}
+              disabled={isImporting || !importUrl.trim()}
+              className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 transition duration-200"
+            >
+              {isImporting ? 'Importing...' : 'Import'}
+            </button>
+          </div>
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>

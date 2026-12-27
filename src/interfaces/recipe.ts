@@ -10,4 +10,5 @@ export type Recipe = {
   image?: string; 
   tags: string[]; 
   date: string; 
+  canEdit?: boolean;
 };

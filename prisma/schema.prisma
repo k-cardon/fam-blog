@@ -21,6 +21,7 @@ model Recipe {
   instructions  String
   notes         String?
   author        String
+  ownerEmail    String?
   link          String?
   image         String?
   tags          String[]
