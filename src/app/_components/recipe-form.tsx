@@ -6,17 +6,18 @@ import { Recipe } from '@/interfaces/recipe';
 
 interface RecipeFormProps {
   existingRecipe?: Recipe | null;
+  defaultAuthor?: string;
 }
 
 const availableTags = ['Appetizer', 'Main', 'Side', 'Dessert', 'Drink', 'Snack', 'Breakfast', 'Vegan', 'Vegetarian', 'Dairy free', 'Kids', 'Other'];
 
-const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
+const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultAuthor = '' }) => {
   const [title, setTitle] = useState<string>('');
   const [slug, setSlug] = useState<string>('');
   const [ingredients, setIngredients] = useState<Array<{ amount: string; name: string }>>([{ amount: '', name: '' }]);
   const [instructions, setInstructions] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
-  const [author, setAuthor] = useState<string>('');
+  const [author, setAuthor] = useState<string>(defaultAuthor);
   const [link, setLink] = useState<string>('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -109,7 +110,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
       }) : [{ amount: '', name: '' }]);
       setInstructions(data.instructions);
       setLink(data.link);
-      setSuccessMessage('Recipe imported. Check it over, add an author and tags, then create it.');
+      setSuccessMessage('Recipe imported. Check the recipe and author, add tags, then create it.');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not import that recipe');
     } finally {
@@ -191,7 +192,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null }) => {
         setSlug('');
         setIngredients([{ amount: '', name: '' }]);
         setInstructions('');
-        setAuthor('');
+        setAuthor(defaultAuthor);
         setLink('');
         setImageFile(null);
         setSelectedTags([]);

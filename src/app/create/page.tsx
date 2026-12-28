@@ -9,5 +9,5 @@ export default async function CreateRecipe() {
   }
 
   return (
-      <RecipeForm />
+      <RecipeForm defaultAuthor={session.user.name ?? ''} />
   )}
