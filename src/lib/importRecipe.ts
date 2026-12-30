@@ -156,6 +156,46 @@ function steps(node: any): string[] {
   return text ? [text] : [];
 }
 
+// Inner HTML of the elements whose itemprop or class includes the given name.
+function elements(html: string, attribute: "itemprop" | "class", name: string): string[] {
+  const opening = new RegExp(`<([a-z][a-z\\d]*)\\b[^>]*\\s${attribute}=["'](?:[^"']*\\s)?${name}(?:\\s[^"']*)?["'][^>]*>`, "gi");
+  const found: string[] = [];
+  for (const match of Array.from(html.matchAll(opening)).slice(0, 200)) {
+    const start = match.index! + match[0].length;
+    const tags = new RegExp(`<(/?)${match[1]}\\b[^>]*>`, "gi");
+    tags.lastIndex = start;
+    let depth = 1;
+    for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+      depth += tag[1] ? -1 : 1;
+      if (depth === 0) {
+        found.push(html.slice(start, tag.index));
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+// Older sites and WordPress's Jetpack plugin label the visible recipe instead of embedding JSON.
+function parseMarkup(page: string, link: string): ImportedRecipe | null {
+  const start = page.search(/<[^>]+(schema\.org\/Recipe\b|["'\s]h-?recipe["'\s])/i);
+  if (start < 0) return null;
+  const html = page.slice(start).replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, "");
+  const first = (...options: [attribute: "itemprop" | "class", name: string][]) => {
+    for (const [attribute, name] of options) {
+      const found = elements(html, attribute, name);
+      if (found.length) return found;
+    }
+    return [];
+  };
+  const title = lines(first(["class", "p-name"], ["itemprop", "name"])[0]).join(" ");
+  const ingredients = first(["itemprop", "recipeIngredient"], ["itemprop", "ingredients"], ["class", "p-ingredient"])
+    .map((item) => lines(item).join(" "))
+    .filter(Boolean);
+  const instructions = first(["itemprop", "recipeInstructions"], ["class", "e-instructions"]).flatMap(lines).join("\n");
+  return title && (ingredients.length || instructions) ? { title, ingredients, instructions, link } : null;
+}
+
 // Most recipe sites embed schema.org Recipe data for search engines.
 export function parseRecipe(html: string, link: string): ImportedRecipe {
   const scripts = Array.from(html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi));
@@ -174,6 +214,8 @@ export function parseRecipe(html: string, link: string): ImportedRecipe {
     const instructions = steps(recipe.recipeInstructions).join("\n");
     if (title && (ingredients.length || instructions)) return { title, ingredients, instructions, link };
   }
+  const recipe = parseMarkup(html, link);
+  if (recipe) return recipe;
   throw new ImportError("No recipe found on that page. Please enter it by hand.");
 }
 
