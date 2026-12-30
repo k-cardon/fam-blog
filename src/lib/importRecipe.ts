@@ -9,12 +9,13 @@ export type ImportedRecipe = {
   ingredients: string[];
   instructions: string;
   link: string;
+  image?: string;
 };
 
 // An error whose message is safe to show to the user.
 export class ImportError extends Error {}
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024;
 const TIMEOUT_MS = 8000;
 const MAX_REDIRECTS = 3;
 
@@ -79,19 +80,19 @@ function decompress(body: Buffer, encoding?: string): Buffer {
   return body;
 }
 
-function request(url: URL, signal: AbortSignal): Promise<{ redirect?: string; html: string }> {
+function request(url: URL, accept: string, signal: AbortSignal): Promise<{ redirect?: string; body: Buffer; type: string }> {
   return new Promise((resolve, reject) => {
     const client = url.protocol === "https:" ? https : http;
     const req = client.get(url, {
       agent: false,
       lookup: publicLookup,
       signal,
-      headers: { Accept: "text/html", "Accept-Encoding": "gzip, br", "User-Agent": "Mozilla/5.0 (compatible; RecipeImporter/1.0)" },
+      headers: { Accept: accept, "Accept-Encoding": "gzip, br", "User-Agent": "Mozilla/5.0 (compatible; RecipeImporter/1.0)" },
     }, (res) => {
       const status = res.statusCode || 0;
       if (status >= 300 && status < 400 && res.headers.location) {
         res.destroy();
-        return resolve({ redirect: res.headers.location, html: "" });
+        return resolve({ redirect: res.headers.location, body: Buffer.alloc(0), type: "" });
       }
       if (status !== 200) {
         res.destroy();
@@ -107,7 +108,10 @@ function request(url: URL, signal: AbortSignal): Promise<{ redirect?: string; ht
       res.on("error", reject);
       res.on("end", () => {
         try {
-          resolve({ html: decompress(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8") });
+          resolve({
+            body: decompress(Buffer.concat(chunks), res.headers["content-encoding"]),
+            type: (res.headers["content-type"] || "").split(";")[0].trim().toLowerCase(),
+          });
         } catch (error) {
           reject(error);
         }
@@ -196,6 +200,40 @@ function parseMarkup(page: string, link: string): ImportedRecipe | null {
   return title && (ingredients.length || instructions) ? { title, ingredients, instructions, link } : null;
 }
 
+function imageUrls(node: any): string[] {
+  if (Array.isArray(node)) return node.flatMap(imageUrls);
+  if (typeof node === "string") return lines(node);
+  return node && typeof node === "object" ? imageUrls(node.url ?? node.contentUrl) : [];
+}
+
+// The page's link-preview photo, which is nearly always the hero photo.
+function previewImage(html: string): string[] {
+  for (const name of ["og:image", "og:image:secure_url", "twitter:image"]) {
+    for (const [tag] of Array.from(html.matchAll(/<meta\b[^>]*>/gi))) {
+      if (!new RegExp(`\\s(?:property|name)=["']?${name}["'\\s/>]`, "i").test(tag)) continue;
+      const content = tag.match(/\scontent=(?:"([^"]*)"|'([^']*)')/i);
+      const found = lines(content?.[1] ?? content?.[2]);
+      if (found.length) return found;
+    }
+  }
+  return [];
+}
+
+// WordPress names its cropped copies like photo-225x225.jpg, so prefer the original, then the widest crop.
+function pickImage(candidates: string[], link: string): string | undefined {
+  const width = (url: string) => Number(url.match(/-(\d+)x\d+\.\w+(?:\?.*)?$/)?.[1] ?? Infinity);
+  let best: string | undefined;
+  for (const candidate of candidates) {
+    try {
+      const url = parseUrl(candidate, new URL(link)).href;
+      if (!best || width(url) > width(best)) best = url;
+    } catch {
+      // Skip addresses that can't be imported.
+    }
+  }
+  return best;
+}
+
 // Most recipe sites embed schema.org Recipe data for search engines.
 export function parseRecipe(html: string, link: string): ImportedRecipe {
   const scripts = Array.from(html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi));
@@ -212,20 +250,39 @@ export function parseRecipe(html: string, link: string): ImportedRecipe {
       .map((item) => lines(item).join(" "))
       .filter(Boolean);
     const instructions = steps(recipe.recipeInstructions).join("\n");
-    if (title && (ingredients.length || instructions)) return { title, ingredients, instructions, link };
+    if (title && (ingredients.length || instructions)) {
+      const image = pickImage(imageUrls(recipe.image), link) ?? pickImage(previewImage(html), link);
+      return { title, ingredients, instructions, link, image };
+    }
   }
   const recipe = parseMarkup(html, link);
-  if (recipe) return recipe;
+  if (recipe) return { ...recipe, image: pickImage(previewImage(html), link) };
   throw new ImportError("No recipe found on that page. Please enter it by hand.");
 }
 
-export async function importRecipe(input: string): Promise<ImportedRecipe> {
+async function download(input: string, accept: string) {
   let url = parseUrl(input);
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const { redirect, html } = await request(url, signal);
-    if (!redirect) return parseRecipe(html, url.href);
+    const { redirect, body, type } = await request(url, accept, signal);
+    if (!redirect) return { body, type, link: url.href };
     url = parseUrl(redirect, url);
   }
   throw new ImportError("That link redirects too many times.");
+}
+
+export async function importRecipe(input: string): Promise<ImportedRecipe> {
+  const { body, link } = await download(input, "text/html");
+  return parseRecipe(body.toString("utf8"), link);
+}
+
+const imageExtensions: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif", "image/gif": "gif",
+};
+
+export async function downloadImage(input: string) {
+  const { body, type } = await download(input, "image/jpeg,image/png,image/webp");
+  const extension = imageExtensions[type];
+  if (!extension || !body.length) throw new ImportError("That photo can't be imported.");
+  return { body, type, extension };
 }

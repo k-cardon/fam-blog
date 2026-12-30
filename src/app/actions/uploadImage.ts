@@ -3,6 +3,7 @@
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getUserEmail } from "@/lib/auth";
+import { downloadImage } from "@/lib/importRecipe";
 
 const s3Client = new S3Client({
   region: process.env.AWS_REGION,
@@ -11,6 +12,24 @@ const s3Client = new S3Client({
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   },
 });
+
+// Copies an imported recipe's photo into our bucket, so it keeps working if the original site changes.
+export async function uploadImageFromUrl(url: string) {
+  if (!(await getUserEmail())) {
+    throw new Error('Please sign in');
+  }
+
+  const { body, type, extension } = await downloadImage(String(url));
+  const key = `uploads/${Date.now()}-imported.${extension}`;
+  await s3Client.send(new PutObjectCommand({
+    Bucket: process.env.AWS_BUCKET_NAME,
+    Key: key,
+    Body: body,
+    ContentType: type,
+  }));
+
+  return { url: `https://${process.env.AWS_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}` };
+}
 
 export async function uploadImage(formData: FormData) {
   if (!(await getUserEmail())) {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { uploadImage } from '../actions/uploadImage'; 
+import { uploadImage, uploadImageFromUrl } from '../actions/uploadImage'; 
 import { Recipe } from '@/interfaces/recipe'; 
 
 interface RecipeFormProps {
@@ -20,6 +20,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
   const [author, setAuthor] = useState<string>(defaultAuthor);
   const [link, setLink] = useState<string>('');
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [importedImage, setImportedImage] = useState<string>('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +111,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       }) : [{ amount: '', name: '' }]);
       setInstructions(data.instructions);
       setLink(data.link);
-      setSuccessMessage('Recipe imported. Check the recipe and author, add tags, then create it.');
+      setImportedImage(data.image || '');
+      setSuccessMessage('Recipe imported. Check the recipe, photo and author, add tags, then create it.');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not import that recipe');
     } finally {
@@ -126,6 +128,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
   
     try {
       let uploadedImageURL = existingRecipe?.image || '';
+      let photoFailed = false;
   
       if (imageFile) {
         const formData = new FormData();
@@ -135,6 +138,14 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
           uploadedImageURL = result?.url || '';
         } catch (error) {
           console.error('Image upload error:', error);
+          photoFailed = true;
+        }
+      } else if (importedImage) {
+        try {
+          uploadedImageURL = (await uploadImageFromUrl(importedImage)).url;
+        } catch (error) {
+          console.error('Image import error:', error);
+          photoFailed = true;
         }
       }
   
@@ -186,6 +197,9 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       const responseRecipe = await res.json();
       console.log(existingRecipe ? 'Recipe updated:' : 'Recipe created:', responseRecipe);
       setSuccessMessage(existingRecipe ? 'Recipe updated successfully!' : 'Recipe created successfully!');
+      if (photoFailed) {
+        setError("The recipe was saved, but its photo couldn't be. You can add one by updating the recipe.");
+      }
   
       if (!existingRecipe) {
         setTitle('');
@@ -195,6 +209,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         setAuthor(defaultAuthor);
         setLink('');
         setImageFile(null);
+        setImportedImage('');
         setSelectedTags([]);
         setNotes('');
       }
@@ -382,6 +397,21 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
             onChange={handleImageChange}
             className="w-full p-2 border border-gray-300 rounded-md"
           />
+          {importedImage && !imageFile && (
+            <div className="mt-3">
+              {/* A plain img, since next/image only allows our own bucket */}
+              <img
+                src={importedImage}
+                alt="Imported recipe photo"
+                referrerPolicy="no-referrer"
+                className="max-h-64 rounded-md"
+              />
+              <p className="text-sm text-gray-500 mt-2">
+                Imported photo. Choose a file above to use a different one, or{' '}
+                <button type="button" onClick={() => setImportedImage('')} className="underline">remove it</button>.
+              </p>
+            </div>
+          )}
         </div>
 
         <div>
