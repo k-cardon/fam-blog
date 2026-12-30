@@ -8,6 +8,11 @@ const nextConfig = {
         },
       ],
     },
+    experimental: {
+      serverActions: {
+        bodySizeLimit: '4mb',
+      },
+    },
     env: {
       VERCEL_URL: process.env.VERCEL_URL,
     },

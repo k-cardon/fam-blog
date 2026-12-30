@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { uploadImage, uploadImageFromUrl } from '../actions/uploadImage'; 
+import { shrinkImage } from '@/lib/shrinkImage';
 import { Recipe } from '@/interfaces/recipe'; 
 
 interface RecipeFormProps {
@@ -131,8 +132,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       let photoFailed = false;
   
       if (imageFile) {
+        // Stops here if the photo can't be read, so a different one can be chosen before saving.
+        const photo = await shrinkImage(imageFile);
         const formData = new FormData();
-        formData.append('file', imageFile);
+        formData.append('file', photo);
         try {
           const result = await uploadImage(formData);
           uploadedImageURL = result?.url || '';
@@ -394,6 +397,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
           <input
             type="file"
             id="image"
+            accept="image/*"
             onChange={handleImageChange}
             className="w-full p-2 border border-gray-300 rounded-md"
           />
