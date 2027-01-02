@@ -121,7 +121,7 @@ export default function RecipeIndex({ recipes }: { recipes: RecipeSummary[] }) {
         </p>
 
         {found.length ? (
-          <div className={`${GRID} lg:grid-cols-3`}>
+          <div className={`${GRID} xl:grid-cols-3`}>
             {found.map((recipe) => (
               <RecipeCard key={recipe.slug} recipe={recipe} />
             ))}

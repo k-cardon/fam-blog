@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { ErrorMessage } from "@/app/_components/error-message";
-import { GRID, RecipeCard, RecipeGridSkeleton } from "@/app/_components/recipe-card";
+import { GRID, ingredientNames, RecipeCard, RecipeGridSkeleton } from "@/app/_components/recipe-card";
 import { RecipePhoto } from "@/app/_components/recipe-photo";
 import { SearchForm } from "@/app/_components/search-form";
 import { RecipeSummary } from "@/interfaces/recipe";
@@ -9,7 +9,9 @@ import { requireUserEmail } from "@/lib/auth";
 import { getRecipeSummaries } from "@/lib/recipes";
 
 const RECENT = 12;
-const COLUMNS = "lg:grid-cols-3 xl:grid-cols-4";
+// Fills whole rows, whether there are two or three columns.
+const fullRows = (count: number) => (count < 6 ? count : Math.min(RECENT, count - (count % 6)));
+const COLUMNS = "lg:grid-cols-3";
 
 export default async function Home() {
   await requireUserEmail("/");
@@ -76,21 +78,22 @@ async function LatestRecipes() {
           )}
         </div>
 
-        <Link href={`/recipes/${latest.slug}`} className="group block min-w-0 rounded-xl">
-          <div className="relative aspect-[3/2] overflow-hidden rounded-xl border border-line">
-            <RecipePhoto
-              src={latest.image}
-              author={latest.author}
-              sizes="(min-width: 1280px) 700px, (min-width: 1024px) 58vw, 100vw"
-              priority
-            />
-          </div>
-          <div className="mt-4">
-            <p className="font-bold text-ink-soft">Newest, from {latest.author}</p>
-            <h2 className="line-clamp-3 break-words font-display text-2xl leading-tight text-ink decoration-lemon decoration-4 underline-offset-4 group-hover:underline md:text-3xl">
-              {latest.title}
-            </h2>
-          </div>
+        {/* A lemon panel, unless there is a photo to show. */}
+        <Link
+          href={`/recipes/${latest.slug}`}
+          className="group block min-w-0 rounded-xl bg-lemon-pale p-6 has-[img]:bg-transparent has-[img]:p-0 md:p-10"
+        >
+          <RecipePhoto
+            src={latest.image}
+            sizes="(min-width: 1280px) 700px, (min-width: 1024px) 58vw, 100vw"
+            className="mb-4 aspect-[3/2] rounded-xl border border-line"
+            priority
+          />
+          <p className="font-bold text-ink-soft">Newest, from {latest.author}</p>
+          <h2 className="mt-1 line-clamp-4 break-words font-display text-3xl leading-tight text-leaf-dark decoration-lemon decoration-4 underline-offset-4 group-hover:underline group-has-[img]:text-2xl md:text-5xl md:leading-tight md:group-has-[img]:text-3xl">
+            {latest.title}
+          </h2>
+          <p className="mt-4 line-clamp-3 break-words text-lg group-has-[img]:hidden">{ingredientNames(latest)}</p>
         </Link>
       </section>
 
@@ -103,11 +106,11 @@ async function LatestRecipes() {
             </Link>
           </div>
           <div className={`${GRID} ${COLUMNS}`}>
-            {others.slice(0, RECENT).map((recipe) => (
+            {others.slice(0, fullRows(others.length)).map((recipe) => (
               <RecipeCard key={recipe.slug} recipe={recipe} />
             ))}
           </div>
-          {others.length > RECENT && (
+          {others.length > fullRows(others.length) && (
             <div className="mt-10 text-center">
               <Link href="/recipe-index" className="button">
                 See all {recipes.length} recipes

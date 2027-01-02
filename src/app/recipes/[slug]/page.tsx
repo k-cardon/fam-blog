@@ -29,20 +29,14 @@ export default async function RecipePage({ params }: Params) {
 
   return (
     <article className="page pt-6 md:pt-12 print:max-w-none print:p-0">
-      <header
-        className={`grid items-center gap-6 lg:gap-14 print:block ${recipe.image ? "lg:grid-cols-[5fr_7fr]" : ""}`}
-      >
-        {recipe.image && (
-          <div className="relative -mx-5 -mt-6 aspect-[4/3] overflow-hidden md:mx-0 md:mt-0 md:aspect-[3/2] md:rounded-xl lg:order-last print:hidden">
-            <RecipePhoto
-              src={recipe.image}
-              author={recipe.author}
-              alt={recipe.title}
-              sizes="(min-width: 1280px) 700px, (min-width: 1024px) 58vw, 100vw"
-              priority
-            />
-          </div>
-        )}
+      <header className="grid items-center gap-6 has-[img]:lg:grid-cols-[5fr_7fr] lg:gap-14 print:!block">
+        <RecipePhoto
+          src={recipe.image}
+          alt={recipe.title}
+          sizes="(min-width: 1280px) 700px, (min-width: 1024px) 58vw, 100vw"
+          className="-mx-5 -mt-6 aspect-[4/3] md:mx-0 md:mt-0 md:aspect-[3/2] md:rounded-xl lg:order-last print:hidden"
+          priority
+        />
         <div className="min-w-0 max-w-4xl">
           <h1
             className={`text-balance break-words font-display leading-tight text-leaf-dark ${
@@ -96,7 +90,7 @@ export default async function RecipePage({ params }: Params) {
           <h2 id="ingredients-heading" className="mb-2 font-display text-2xl text-leaf-dark">
             Ingredients
           </h2>
-          <IngredientList slug={recipe.slug} ingredients={recipe.ingredients} />
+          <IngredientList slug={recipe.slug} ingredients={recipe.ingredients} servings={recipe.servings ?? null} />
         </section>
 
         <div className="min-w-0 max-w-[42rem]">

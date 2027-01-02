@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getUserEmail } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { toRecipe } from '@/lib/recipes';
+import { MAX_SERVINGS, readServings } from '@/lib/servings';
 
 export async function POST(req: Request) {
   const userEmail = await getUserEmail();
@@ -10,10 +11,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Please sign in' }, { status: 401 });
   }
 
-  const { title, slug, ingredients, instructions, notes, author, link, image, tags } = await req.json();
+  const { title, slug, ingredients, instructions, notes, author, link, image, tags, servings: servingsInput } = await req.json();
 
   if (!title || !slug || !ingredients || !instructions || !author || !tags) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+  }
+
+  const servings = readServings(servingsInput);
+  if (servings === undefined) {
+    return NextResponse.json({ error: `Servings must be a whole number from 1 to ${MAX_SERVINGS}` }, { status: 400 });
   }
 
   try {
@@ -28,6 +34,7 @@ export async function POST(req: Request) {
         ownerEmail: userEmail,
         link: link || null,
         image: image || null,
+        servings,
         tags: Array.isArray(tags) ? tags : [tags],
       },
     });

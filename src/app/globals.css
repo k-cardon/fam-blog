@@ -70,10 +70,4 @@
       linear-gradient(rgb(31 95 59 / 0.5) 50%, transparent 50%);
     background-size: 16px 16px;
   }
-
-  /* A lined recipe card */
-  .ruled {
-    background-color: #fff;
-    background-image: repeating-linear-gradient(transparent 0 27px, theme("colors.line") 27px 28px);
-  }
 }

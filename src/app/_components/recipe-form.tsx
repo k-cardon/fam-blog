@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { uploadImage, uploadImageFromUrl } from '../actions/uploadImage'; 
 import { shrinkImage } from '@/lib/shrinkImage';
 import { numberSteps, removeStepNumbers, splitIngredient } from '@/lib/recipeText';
+import { MAX_SERVINGS } from '@/lib/servings';
 import { Recipe } from '@/interfaces/recipe'; 
 import { ErrorMessage } from './error-message';
 
@@ -32,6 +33,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
   const [instructions, setInstructions] = useState<string>(unnumberedSteps ?? existingRecipe?.instructions ?? '');
   const [notes, setNotes] = useState<string>(existingRecipe?.notes ?? '');
   const [author, setAuthor] = useState<string>(existingRecipe?.author ?? defaultAuthor);
+  const [servings, setServings] = useState<string>(existingRecipe?.servings?.toString() ?? '');
   const [link, setLink] = useState<string>(existingRecipe?.link ?? '');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string>('');
@@ -135,6 +137,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       setSlug(generateSlug(data.title));
       setIngredients(data.ingredients.length ? data.ingredients.map(splitIngredient) : [{ amount: '', name: '' }]);
       setInstructions(data.instructions);
+      setServings(data.servings?.toString() ?? '');
       setLink(data.link);
       setImportedImage(data.image || '');
       setImportMessage('Recipe imported. Check the recipe, photo and author, add tags, then save it.');
@@ -191,6 +194,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         author,
         link,
         image: uploadedImageURL,
+        servings,
         tags: selectedTags,
         notes,
       };
@@ -223,6 +227,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         setIngredients([{ amount: '', name: '' }]);
         setInstructions('');
         setAuthor(defaultAuthor);
+        setServings('');
         setLink('');
         setImportUrl('');
         setImportedImage('');
@@ -452,6 +457,23 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
               ))}
             </div>
           </fieldset>
+
+          <div>
+            <label htmlFor="servings" className={label}>Servings (optional)</label>
+            <input
+              type="number"
+              id="servings"
+              aria-describedby="servings-help"
+              inputMode="numeric"
+              min={1}
+              max={MAX_SERVINGS}
+              step={1}
+              value={servings}
+              onChange={(e) => setServings(e.target.value)}
+              className="field !w-28"
+            />
+            <p id="servings-help" className="mt-1.5 text-ink-soft">How many people the amounts are for.</p>
+          </div>
 
           <div>
             <label htmlFor="author" className={label}>Whose recipe is it?</label>

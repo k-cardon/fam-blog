@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getUserEmail } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { toRecipe } from '@/lib/recipes';
+import { MAX_SERVINGS, readServings } from '@/lib/servings';
 
 export async function PUT(req: Request, { params }: { params: { slug: string } }) {
   const userEmail = await getUserEmail();
@@ -11,7 +12,12 @@ export async function PUT(req: Request, { params }: { params: { slug: string } }
 
   // The URL identifies the recipe; the form's slug changes whenever the title does.
   const { slug } = params;
-  const { title, ingredients, instructions, notes, author, link, image, tags } = await req.json();
+  const { title, ingredients, instructions, notes, author, link, image, tags, servings: servingsInput } = await req.json();
+
+  const servings = readServings(servingsInput);
+  if (servings === undefined) {
+    return NextResponse.json({ error: `Servings must be a whole number from 1 to ${MAX_SERVINGS}` }, { status: 400 });
+  }
 
   try {
     const existingRecipe = await prisma.recipe.findUnique({
@@ -36,6 +42,7 @@ export async function PUT(req: Request, { params }: { params: { slug: string } }
         author: author !== undefined ? author : existingRecipe.author,
         link: link !== undefined ? link : existingRecipe.link,
         image: image !== undefined ? image : existingRecipe.image,
+        servings: servingsInput !== undefined ? servings : existingRecipe.servings,
         tags: tags ? (Array.isArray(tags) ? tags : [tags]) : existingRecipe.tags,
       },
     });
