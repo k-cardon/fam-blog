@@ -1,3 +1,79 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  :focus-visible {
+    @apply outline outline-[3px] outline-offset-2 outline-leaf;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    * {
+      transition-duration: 0s !important;
+      animation: none !important;
+    }
+  }
+
+  /* Room for the bar fixed to the bottom of a recipe on phones */
+  @media screen and (max-width: 767px) {
+    body:has(.cook-bar) {
+      padding-bottom: 4.5rem;
+    }
+  }
+
+  @page {
+    margin: 16mm;
+  }
+}
+
+@layer components {
+  .page {
+    @apply mx-auto w-full max-w-7xl px-5 md:px-8;
+  }
+
+  .button {
+    @apply inline-flex min-h-[3rem] items-center justify-center rounded-lg bg-leaf px-5 font-bold text-white transition-colors hover:bg-leaf-dark disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .button-quiet {
+    @apply inline-flex min-h-[3rem] items-center justify-center rounded-lg border border-leaf bg-white px-4 font-bold text-leaf transition-colors hover:bg-leaf-pale;
+  }
+
+  .field {
+    @apply min-h-[3rem] w-full rounded-lg border border-[#87927F] bg-white px-3.5 py-2.5 text-base text-ink placeholder:text-ink-soft;
+  }
+
+  .chip {
+    @apply inline-flex min-h-[2.75rem] items-center whitespace-nowrap rounded-full border border-line bg-white px-4 font-semibold text-leaf transition-colors hover:border-leaf;
+  }
+
+  .text-link {
+    @apply font-bold text-leaf underline decoration-2 underline-offset-4 hover:decoration-lemon;
+  }
+
+  .message {
+    @apply rounded-lg border-l-4 px-4 py-3;
+  }
+
+  /* A checked tablecloth */
+  .gingham {
+    background-color: #fff;
+    background-image: linear-gradient(90deg, rgb(31 95 59 / 0.5) 50%, transparent 50%),
+      linear-gradient(rgb(31 95 59 / 0.5) 50%, transparent 50%);
+    background-size: 16px 16px;
+  }
+
+  /* A lined recipe card */
+  .ruled {
+    background-color: #fff;
+    background-image: repeating-linear-gradient(transparent 0 27px, theme("colors.line") 27px 28px);
+  }
+}

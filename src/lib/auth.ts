@@ -1,4 +1,5 @@
 import { getServerSession, NextAuthOptions } from "next-auth";
+import { redirect } from "next/navigation";
 import GoogleProvider from "next-auth/providers/google";
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -25,6 +26,10 @@ export const authOptions: NextAuthOptions = {
       },
     }),
   ],
+  pages: {
+    signIn: "/signin",
+    error: "/signin",
+  },
   callbacks: {
     async signIn({ user }) {
       return isAuthorized(user?.email);
@@ -37,4 +42,9 @@ export async function getUserEmail(): Promise<string | null> {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email;
   return email && isAuthorized(email) ? normalizeEmail(email) : null;
+}
+
+// For pages: sends anyone who isn't signed in to the sign-in page, then back to where they were going.
+export async function requireUserEmail(path: string): Promise<string> {
+  return (await getUserEmail()) ?? redirect(`/signin?callbackUrl=${encodeURIComponent(path)}`);
 }

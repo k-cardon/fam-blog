@@ -45,7 +45,7 @@ export function KeepAwakeButton() {
   if (!supported) return null;
 
   return (
-    <div className="mt-6 text-center">
+    <>
       <button
         type="button"
         aria-pressed={enabled}
@@ -53,17 +53,15 @@ export function KeepAwakeButton() {
           setError(false);
           setEnabled(!enabled);
         }}
-        className={`px-4 py-2 rounded-md border border-green-600 transition duration-200 ${
-          enabled ? "bg-green-600 text-white" : "text-green-600"
-        }`}
+        className={`button-quiet px-3 ${enabled ? "!bg-lemon !text-ink" : ""}`}
       >
-        {enabled ? "Screen will stay on" : "Keep screen on"}
+        {enabled ? "Screen stays on" : "Keep screen on"}
       </button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="order-last w-full text-center text-tomato md:text-left">
           Couldn&apos;t keep the screen on. Your device may be in low power mode.
         </p>
       )}
-    </div>
+    </>
   );
 }

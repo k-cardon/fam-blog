@@ -12,3 +12,5 @@ export type Recipe = {
   date: string; 
   canEdit?: boolean;
 };
+// What the recipe lists need, without the full instructions.
+export type RecipeSummary = Pick<Recipe, "slug" | "title" | "author" | "image" | "date" | "tags" | "ingredients">;

@@ -1,5 +1,6 @@
 import type { Recipe as DbRecipe } from "@prisma/client";
-import { Recipe } from "@/interfaces/recipe";
+import { cache } from "react";
+import { Recipe, RecipeSummary } from "@/interfaces/recipe";
 import { prisma } from "@/lib/prisma";
 
 // Exposes canEdit instead of the owner's email address.
@@ -20,7 +21,17 @@ export async function getRecipes(userEmail: string): Promise<Recipe[]> {
   return recipes.map((recipe) => toRecipe(recipe, userEmail));
 }
 
-export async function getRecipe(slug: string, userEmail: string): Promise<Recipe | null> {
+// Newest first.
+export async function getRecipeSummaries(): Promise<RecipeSummary[]> {
+  const recipes = await prisma.recipe.findMany({
+    select: { slug: true, title: true, author: true, image: true, date: true, tags: true, ingredients: true },
+    orderBy: { date: "desc" },
+  });
+  return recipes.map((recipe) => ({ ...recipe, image: recipe.image || "", date: recipe.date.toISOString() }));
+}
+
+// Cached within a request, since a page and its title both need the recipe.
+export const getRecipe = cache(async (slug: string, userEmail: string): Promise<Recipe | null> => {
   const recipe = await prisma.recipe.findUnique({ where: { slug } });
   return recipe && toRecipe(recipe, userEmail);
-}
+});

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { getUserEmail } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -33,6 +34,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json(toRecipe(newRecipe, userEmail), { status: 201 });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return NextResponse.json({ error: 'There is already a recipe with that title. Please change the title a little.' }, { status: 409 });
+    }
     console.error(error);
     return NextResponse.json({ error: 'An error occurred while creating the recipe' }, { status: 500 });
   }
