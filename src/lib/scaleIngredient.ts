@@ -3,6 +3,7 @@
 
 const GLYPHS: Record<string, string> = {
   '½': '1/2', '¼': '1/4', '¾': '3/4', '⅓': '1/3', '⅔': '2/3', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8',
+  '⅕': '1/5', '⅙': '1/6', '⅚': '5/6',
 };
 const GLYPH = `[${Object.keys(GLYPHS).join('')}]`;
 const FRACTION = '\\d+\\s*[/⁄]\\s*\\d+';
@@ -60,7 +61,7 @@ function parseNumber(text: string): number {
   }, 0);
 }
 
-const FRACTIONS = [[0, 1], [1, 8], [1, 4], [1, 3], [3, 8], [1, 2], [5, 8], [2, 3], [3, 4], [7, 8], [1, 1]];
+const FRACTIONS = [[0, 1], [1, 8], [1, 6], [1, 5], [1, 4], [1, 3], [3, 8], [1, 2], [5, 8], [2, 3], [3, 4], [5, 6], [7, 8], [1, 1]];
 
 function formatNumber(value: number, { decimal, glyphs }: { decimal: boolean; glyphs: boolean }): string {
   if (decimal) {
@@ -68,7 +69,7 @@ function formatNumber(value: number, { decimal, glyphs }: { decimal: boolean; gl
     // Keeps exact values like 1.25, and rounds the rest to what a scale can show.
     return String(Number(Number.isInteger(value * 4) && value < 10 ? value.toFixed(2) : value.toFixed(places)) || Number(value.toPrecision(1)));
   }
-  if (value < 1 / 12) return `1/${Math.round(1 / value)}`;
+  if (value < 0.115) return `1/${Math.round(1 / value)}`;
   if (value >= 10) {
     return Number.isInteger(value * 2) && !Number.isInteger(value)
       ? `${Math.floor(value)}${glyphs ? '½' : ' 1/2'}`
@@ -107,7 +108,7 @@ function scaleAmount(first: string, separator: string | undefined, second: strin
   const largest = values[values.length - 1];
   if (!high || low === high) return { text: low, largest };
   // "1 1/2-2 1/4" is hard to read.
-  return { text: low + (/[/½¼¾⅓⅔⅛⅜⅝⅞]/.test(low + high) && /[-–—]/.test(separator!) ? ' to ' : separator) + high, largest };
+  return { text: low + (/[/½¼¾⅓⅔⅛⅜⅝⅞⅕⅙⅚]/.test(low + high) && /[-–—]/.test(separator!) ? ' to ' : separator) + high, largest };
 }
 
 const isUsable = (...numbers: (string | undefined)[]) =>
