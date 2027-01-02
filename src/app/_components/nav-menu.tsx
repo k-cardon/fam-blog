@@ -1,100 +1,92 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { urbanist } from '@/lib/fonts';
+import { useEffect, useState } from "react";
+import { SearchForm } from "./search-form";
 
-const ACTIVE_ROUTE = "py-2 px-4 text-green-500 bg-green-100 rounded-md font-semibold";
-const INACTIVE_ROUTE = "py-2 px-4 text-gray-600 hover:text-green-500 hover:bg-green-50 rounded-md transition duration-200";
-
-function AuthButton() {
-  const { data: session } = useSession();
-
-  if (session) {
-    return (
-      <div className="flex items-center space-x-4">
-        <span className="text-gray-700">{session?.user?.name}</span>
-        <button 
-          onClick={() => signOut()} 
-          className="py-2 px-4 bg-rose-500 text-white rounded-md hover:bg-rose-600 transition duration-200"
-        >
-          Sign out
-        </button>
-      </div>
-    );
-  }
-  return (
-    <button 
-      onClick={() => signIn()} 
-      className="py-2 px-4 bg-green-500 text-white rounded-md hover:bg-green-600 transition duration-200"
-    >
-      Sign in
-    </button>
-  );
-}
+const LINKS = [
+  { href: "/", label: "Home" },
+  { href: "/recipe-index", label: "All recipes" },
+  { href: "/create", label: "Add a recipe" },
+];
 
 export default function NavMenu() {
+  const { data: session } = useSession();
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
 
-  const toggleMenu = () => setIsOpen((prev) => !prev);
+  useEffect(() => setIsOpen(false), [pathname]);
+
+  const links = LINKS.map(({ href, label }) => (
+    <Link
+      key={href}
+      href={href}
+      aria-current={pathname === href ? "page" : undefined}
+      onClick={() => setIsOpen(false)}
+      className={`flex min-h-[3rem] items-center whitespace-nowrap rounded-lg px-3 font-bold transition-colors ${
+        pathname === href ? "bg-white" : "hover:bg-white/50"
+      }`}
+    >
+      {label}
+    </Link>
+  ));
+
+  const signOutButton = (
+    <button
+      type="button"
+      onClick={() => signOut({ callbackUrl: "/signin" })}
+      className="min-h-[3rem] whitespace-nowrap rounded-lg px-3 text-left font-bold underline decoration-2 underline-offset-4 hover:bg-white/50"
+    >
+      Sign out
+    </button>
+  );
 
   return (
-    <nav className="bg-white shadow-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <div className="flex items-center">
-            <Link href="/">
-              <span className={`${urbanist.className} text-2xl text-green-600`}>Nodrac's</span>
-            </Link>
-          </div>
-          <div className="flex items-center sm:hidden">
-            <button onClick={toggleMenu} className="text-gray-600 focus:outline-none">
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16m-7 6h7" />
-              </svg>
-            </button>
-          </div>
-          <div className={`hidden sm:flex sm:items-center sm:space-x-4 ml-auto`}>
-            <Link href="/">
-              <span className={pathname === "/" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-                Home
-              </span>
-            </Link>
-            <Link href="/recipe-index">
-              <span className={pathname === "/recipe-index" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-                All recipes
-              </span>
-            </Link>
-            <Link href="/create">
-              <span className={pathname === "/create" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-                Add a recipe
-              </span>
-            </Link>
-            <AuthButton />
-          </div>
+    <header className="print:hidden">
+      <div className="bg-lemon">
+        <div className="page flex min-h-[4.5rem] items-center gap-4">
+          <Link href="/" className="flex items-center gap-2 rounded-lg font-display text-3xl text-leaf-dark">
+            <Image src="/favicon/apple-touch-icon-v2.png" alt="" width={44} height={44} className="rounded-full" />
+            Nodrac&apos;s
+          </Link>
+
+          {session && (
+            <>
+              <nav aria-label="Main" className="ml-4 hidden items-center gap-1 md:flex">
+                {links}
+              </nav>
+              <div className="ml-auto hidden items-center gap-2 md:flex">
+                {pathname !== "/recipe-index" && pathname !== "/" && (
+                  <div className="hidden w-64 lg:block">
+                    <SearchForm />
+                  </div>
+                )}
+                <span className="hidden max-w-[12rem] truncate pl-2 xl:inline">{session.user?.name}</span>
+                {signOutButton}
+              </div>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls="phone-menu"
+                onClick={() => setIsOpen(!isOpen)}
+                className="ml-auto min-h-[3rem] rounded-lg border-2 border-leaf-dark px-4 font-bold text-leaf-dark md:hidden"
+              >
+                {isOpen ? "Close" : "Menu"}
+              </button>
+            </>
+          )}
         </div>
+        {session && isOpen && (
+          <nav id="phone-menu" aria-label="Main" className="page flex flex-col gap-1 pb-4 text-lg md:hidden">
+            {links}
+            {signOutButton}
+          </nav>
+        )}
       </div>
-      {/* Menu for small screens */}
-      {isOpen && (
-        <div className="sm:hidden bg-white shadow-md">
-          <div className="flex flex-col space-y-2 px-4 py-2">
-            <Link href="/" className={pathname === "/" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-              Home
-            </Link>
-            <Link href="/recipe-index">
-              <span className={pathname === "/recipe-index" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-                All recipes
-              </span>
-            </Link>
-            <Link href="/create" className={pathname === "/create" ? ACTIVE_ROUTE : INACTIVE_ROUTE}>
-              Add a recipe
-            </Link>
-          </div>
-        </div>
-      )}
-    </nav>
+      <div className="gingham h-4" aria-hidden="true" />
+    </header>
   );
 }

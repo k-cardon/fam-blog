@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import React, { useEffect, useRef, useState } from 'react';
 import { uploadImage, uploadImageFromUrl } from '../actions/uploadImage'; 
 import { shrinkImage } from '@/lib/shrinkImage';
+import { numberSteps, removeStepNumbers, splitIngredient } from '@/lib/recipeText';
 import { Recipe } from '@/interfaces/recipe'; 
+import { ErrorMessage } from './error-message';
 
 interface RecipeFormProps {
   existingRecipe?: Recipe | null;
@@ -13,39 +18,54 @@ interface RecipeFormProps {
 const availableTags = ['Appetizer', 'Main', 'Side', 'Dessert', 'Drink', 'Snack', 'Breakfast', 'Vegan', 'Vegetarian', 'Dairy free', 'Kids', 'Other'];
 
 const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultAuthor = '' }) => {
-  const [title, setTitle] = useState<string>('');
-  const [slug, setSlug] = useState<string>('');
-  const [ingredients, setIngredients] = useState<Array<{ amount: string; name: string }>>([{ amount: '', name: '' }]);
-  const [instructions, setInstructions] = useState<string>('');
-  const [notes, setNotes] = useState<string>('');
-  const [author, setAuthor] = useState<string>(defaultAuthor);
-  const [link, setLink] = useState<string>('');
+  const router = useRouter();
+  const isUpdating = !!existingRecipe;
+  // Step numbers are taken off for editing and put back when saving, unless they don't simply run 1, 2, 3.
+  const unnumberedSteps = existingRecipe && removeStepNumbers(existingRecipe.instructions);
+  const [numbersSteps] = useState<boolean>(!existingRecipe || unnumberedSteps !== null);
+
+  const [title, setTitle] = useState<string>(existingRecipe?.title ?? '');
+  const [slug, setSlug] = useState<string>(existingRecipe?.slug ?? '');
+  const [ingredients, setIngredients] = useState<Array<{ amount: string; name: string }>>(
+    existingRecipe?.ingredients.length ? existingRecipe.ingredients.map(splitIngredient) : [{ amount: '', name: '' }]
+  );
+  const [instructions, setInstructions] = useState<string>(unnumberedSteps ?? existingRecipe?.instructions ?? '');
+  const [notes, setNotes] = useState<string>(existingRecipe?.notes ?? '');
+  const [author, setAuthor] = useState<string>(existingRecipe?.author ?? defaultAuthor);
+  const [link, setLink] = useState<string>(existingRecipe?.link ?? '');
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [filePreview, setFilePreview] = useState<string>('');
   const [importedImage, setImportedImage] = useState<string>('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>(existingRecipe?.tags ?? []);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [savedSlug, setSavedSlug] = useState<string | null>(null);
   const [importUrl, setImportUrl] = useState<string>('');
   const [isImporting, setIsImporting] = useState<boolean>(false);
-  const [isUpdating, setIsUpdating] = useState(!!existingRecipe);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const ingredientList = useRef<HTMLUListElement>(null);
+  const focusNewIngredient = useRef(false);
 
+  // Older recipes can have tags that are no longer offered.
+  const tags = [...availableTags, ...(existingRecipe?.tags ?? []).filter((tag) => !availableTags.includes(tag))];
 
   useEffect(() => {
-    if (existingRecipe) {
-      setTitle(existingRecipe.title);
-      setSlug(existingRecipe.slug);
-      setIngredients(existingRecipe.ingredients.map(ing => {
-        const [amount, ...nameParts] = ing.split(' ');
-        return { amount, name: nameParts.join(' ') };
-      }));
-      setInstructions(existingRecipe.instructions);
-      setNotes(existingRecipe.notes || '');
-      setAuthor(existingRecipe.author);
-      setLink(existingRecipe.link || '');
-      setSelectedTags(existingRecipe.tags);
+    if (!imageFile) {
+      setFilePreview('');
+      return;
     }
-  }, [existingRecipe]);
+    const url = URL.createObjectURL(imageFile);
+    setFilePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
+  useEffect(() => {
+    if (!focusNewIngredient.current) return;
+    focusNewIngredient.current = false;
+    ingredientList.current?.querySelector<HTMLInputElement>('li:last-child input')?.focus();
+  }, [ingredients]);
 
   const generateSlug = (title: string) => {
     return title
@@ -69,6 +89,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
   };
   
   const addIngredient = () => {
+    focusNewIngredient.current = true;
     setIngredients([...ingredients, { amount: '', name: '' }]);
   };
   
@@ -82,6 +103,11 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
     setImageFile(file);
   };
 
+  const clearFile = () => {
+    setImageFile(null);
+    if (fileInput.current) fileInput.current.value = '';
+  };
+
   const handleTagChange = (tag: string) => {
     setSelectedTags((prevSelected) =>
       prevSelected.includes(tag)
@@ -92,8 +118,9 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
 
   const handleImport = async () => {
     setIsImporting(true);
-    setError(null);
-    setSuccessMessage(null);
+    setImportError(null);
+    setImportMessage(null);
+    setSavedSlug(null);
 
     try {
       const res = await fetch('/api/import-recipe', {
@@ -106,16 +133,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
 
       setTitle(data.title);
       setSlug(generateSlug(data.title));
-      setIngredients(data.ingredients.length ? data.ingredients.map((ing: string) => {
-        const [amount, ...nameParts] = ing.split(' ');
-        return { amount, name: nameParts.join(' ') };
-      }) : [{ amount: '', name: '' }]);
+      setIngredients(data.ingredients.length ? data.ingredients.map(splitIngredient) : [{ amount: '', name: '' }]);
       setInstructions(data.instructions);
       setLink(data.link);
       setImportedImage(data.image || '');
-      setSuccessMessage('Recipe imported. Check the recipe, photo and author, add tags, then create it.');
+      setImportMessage('Recipe imported. Check the recipe, photo and author, add tags, then save it.');
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not import that recipe');
+      setImportError(error instanceof Error ? error.message : 'Could not import that recipe');
     } finally {
       setIsImporting(false);
     }
@@ -125,7 +149,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
     e.preventDefault();
     setIsUploading(true);
     setError(null);
-    setSuccessMessage(null);
+    setImportMessage(null);
+    setSavedSlug(null);
   
     try {
       let uploadedImageURL = existingRecipe?.image || '';
@@ -156,14 +181,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         .filter(ing => ing.amount.trim() !== '' || ing.name.trim() !== '')
         .map(ing => `${ing.amount} ${ing.name}`.trim());
   
-        const formattedInstructions = isUpdating
-        ? instructions
-        : instructions
-            .split('\n')
-            .filter(line => line.trim() !== '')
-            .map((line, index) => `${index + 1}. ${line.trim()}`)
-            .join('\n');
-  
+      const formattedInstructions = numbersSteps ? numberSteps(instructions) : instructions;
+
       const recipeData = {
         title,
         slug,
@@ -188,20 +207,14 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       });
   
       if (!res.ok) {
-        const errorText = await res.text();
-        
-        if (errorText.includes('slug')) {
-          throw new Error('The slug must be unique. Please try a different title.');
-        } else {
-          throw new Error(existingRecipe ? 'Failed to update recipe.' : 'Failed to create recipe.');
-        }
+        const problem = res.status === 409 ? (await res.json()).error : null;
+        throw new Error(problem ?? "The recipe couldn't be saved. Please try again.");
       }
   
-      const responseRecipe = await res.json();
-      console.log(existingRecipe ? 'Recipe updated:' : 'Recipe created:', responseRecipe);
-      setSuccessMessage(existingRecipe ? 'Recipe updated successfully!' : 'Recipe created successfully!');
+      const savedRecipe = await res.json();
+      setSavedSlug(savedRecipe.slug);
       if (photoFailed) {
-        setError("The recipe was saved, but its photo couldn't be. You can add one by updating the recipe.");
+        setError("The recipe was saved, but its photo couldn't be. You can add one by editing the recipe.");
       }
   
       if (!existingRecipe) {
@@ -211,11 +224,14 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         setInstructions('');
         setAuthor(defaultAuthor);
         setLink('');
-        setImageFile(null);
+        setImportUrl('');
         setImportedImage('');
         setSelectedTags([]);
         setNotes('');
       }
+      clearFile();
+      // Drops pages the browser kept from before the change.
+      router.refresh();
     } catch (error) {
       console.error('Error:', error);
       setError(error instanceof Error ? error.message : 'An unexpected error occurred');
@@ -230,7 +246,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
       return;
     }
   
-    if (window.confirm("Are you sure you want to delete this recipe? This action cannot be undone.")) {
+    if (window.confirm(`Delete "${existingRecipe.title}"? This can't be undone.`)) {
       try {
         const res = await fetch(`/api/delete-recipe`, {
           method: 'DELETE',
@@ -241,230 +257,242 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ existingRecipe = null, defaultA
         });
   
         if (!res.ok) {
-          throw new Error('Failed to delete recipe');
+          throw new Error("The recipe couldn't be deleted. Please try again.");
         }
   
-        setSuccessMessage('Recipe deleted successfully!');
+        router.push('/recipe-index');
+        router.refresh();
       } catch (error) {
         console.error('Error:', error);
         setError(error instanceof Error ? error.message : 'An unexpected error occurred while deleting the recipe');
       }
     }
   };
-  
+
+  const photo = filePreview || importedImage || existingRecipe?.image;
+  const label = 'mb-1.5 block font-bold';
+  const sectionHeading = 'mb-3 font-display text-2xl text-leaf-dark';
 
   return (
-    <div className="max-w-3xl mx-auto p-6 bg-white shadow-lg rounded-lg">
-<h1 className="text-2xl font-bold text-center m-4">{isUpdating ? 'Update Recipe' : 'Create a New Recipe'}</h1>      
+    <div className="page max-w-6xl pt-8 md:pt-12">
+      <h1 className="mb-6 font-display text-4xl text-leaf-dark md:text-5xl">
+        {isUpdating ? 'Edit recipe' : 'Add a recipe'}
+      </h1>
       {!isUpdating && (
-        <div className="mb-6">
-          <label htmlFor="importUrl" className="block text-sm font-medium text-gray-700 mb-1">Import from a link (optional)</label>
-          <div className="flex gap-2">
+        <div className="mb-10 rounded-xl bg-leaf-pale p-5">
+          <label htmlFor="importUrl" className={label}>Import from a link (optional)</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
             <input
               type="url"
               id="importUrl"
               value={importUrl}
               onChange={(e) => setImportUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && importUrl.trim() && !isImporting) handleImport();
+              }}
               placeholder="https://..."
-              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="field"
             />
-            <button
-              type="button"
-              onClick={handleImport}
-              disabled={isImporting || !importUrl.trim()}
-              className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 transition duration-200"
-            >
+            <button type="button" onClick={handleImport} disabled={isImporting || !importUrl.trim()} className="button">
               {isImporting ? 'Importing...' : 'Import'}
             </button>
           </div>
+          {importError && <div className="mt-3"><ErrorMessage>{importError}</ErrorMessage></div>}
+          {importMessage && <p role="status" className="message mt-3 border-leaf bg-white">{importMessage}</p>}
         </div>
       )}
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <form onSubmit={handleSubmit} className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14">
+        <div className="min-w-0 space-y-9">
           <div>
-            <label htmlFor="title" className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+            <label htmlFor="title" className={label}>Title</label>
             <input
               type="text"
               id="title"
               value={title}
               onChange={handleTitleChange}
               required
-              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="field text-xl font-bold"
             />
           </div>
-          <div>
-            <label htmlFor="slug" className="block text-sm font-medium text-gray-700 mb-1">Slug</label>
-            <input
-              type="text"
-              id="slug"
-              value={slug}
-              placeholder='auto-generates from title--must be unique!'
-              readOnly
-              className="w-full p-3 bg-gray-100 border border-gray-300 rounded-md"
-            />
-          </div>
-        </div>
 
-        <div>
-          <h2 className="text-xl font-semibold mb-3 text-green-600">Ingredients</h2>
-          {ingredients.map((ingredient, index) => (
-            <div key={index} className="flex items-center mb-2">
-              <input
-                type="text"
-                value={ingredient.amount}
-                onChange={(e) => handleIngredientChange(index, 'amount', e.target.value)}
-                placeholder="Amount"
-                className="w-1/3 p-2 mr-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-              />
-              <input
-                type="text"
-                value={ingredient.name}
-                onChange={(e) => handleIngredientChange(index, 'name', e.target.value)}
-                placeholder="Ingredient"
-                className="w-2/3 p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-              />
-              {index > 0 && (
-                <button
-                  type="button"
-                  onClick={() => removeIngredient(index)}
-                  className="ml-2 px-2 py-1 bg-rose-500 text-white rounded-md hover:bg-rose-600 transition duration-200"
+          <div>
+            <h2 className={sectionHeading}>Ingredients</h2>
+            <p className="mb-3 text-ink-soft">
+              To group ingredients, add a line that ends with a colon, like &ldquo;For the sauce:&rdquo;
+            </p>
+            <ul ref={ingredientList} className="space-y-2">
+              {ingredients.map((ingredient, index) => (
+                <li
+                  key={index}
+                  className="flex gap-2"
+                  onKeyDown={(e) => {
+                    // Enter starts the next ingredient instead of saving a half-written recipe.
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+                    e.preventDefault();
+                    addIngredient();
+                  }}
                 >
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={addIngredient}
-            className="mt-2 px-4 py-2 bg-green-500 text-white rounded-md hover:bg-green-600 transition duration-200"
-          >
-            Add Ingredient
-          </button>
-        </div>
+                  <input
+                    type="text"
+                    value={ingredient.amount}
+                    onChange={(e) => handleIngredientChange(index, 'amount', e.target.value)}
+                    aria-label={`Amount ${index + 1}`}
+                    placeholder="Amount"
+                    className="field !w-24 shrink-0 sm:!w-36"
+                  />
+                  <input
+                    type="text"
+                    value={ingredient.name}
+                    onChange={(e) => handleIngredientChange(index, 'name', e.target.value)}
+                    aria-label={`Ingredient ${index + 1}`}
+                    placeholder="Ingredient"
+                    className="field min-w-0"
+                  />
+                  {ingredients.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeIngredient(index)}
+                      aria-label={`Remove ingredient ${index + 1}`}
+                      className="w-12 shrink-0 rounded-lg text-2xl text-ink-soft transition-colors hover:bg-tomato-pale hover:text-tomato"
+                    >
+                      &times;
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={addIngredient} className="button-quiet mt-3">
+              Add ingredient
+            </button>
+          </div>
 
-        <div>
-          <label htmlFor="instructions" className="block text-sm font-medium text-gray-700 mb-1">Instructions</label>
-          <textarea
-            id="instructions"
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-            placeholder="Instructions (you can add line breaks for each new step or section of the recipe and the app will automatically number each paragraph for you)"
-            required
-            className="w-full h-32 p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
-          <textarea
-            id="notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Notes (optional)"
-            className="w-full h-24 p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label htmlFor="author" className="block text-sm font-medium text-gray-700 mb-1">Author</label>
+            <label htmlFor="instructions" className={`${sectionHeading} block`}>Method</label>
+            <p id="instructions-help" className="mb-3 text-ink-soft">
+              {numbersSteps
+                ? 'Put each step on its own line. They are numbered for you.'
+                : 'Put each step on its own line, with its number if you want one.'}
+            </p>
+            <textarea
+              id="instructions"
+              aria-describedby="instructions-help"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              required
+              rows={12}
+              className="field leading-relaxed"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="notes" className={label}>Notes (optional)</label>
+            <textarea
+              id="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={4}
+              className="field leading-relaxed"
+            />
+          </div>
+        </div>
+
+        <div className="min-w-0 space-y-8">
+          <div>
+            <label htmlFor="image" className={label}>Photo (optional)</label>
+            {photo && (
+              <div className="relative mb-3 aspect-[4/3] overflow-hidden rounded-xl border border-line bg-white">
+                {photo === existingRecipe?.image ? (
+                  <Image src={photo} alt="Current photo" fill sizes="(min-width: 1024px) 352px, 100vw" className="object-cover" />
+                ) : (
+                  // A plain img, since next/image only allows our own bucket
+                  <img
+                    src={photo}
+                    alt={filePreview ? 'Chosen photo' : 'Imported recipe photo'}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              id="image"
+              accept="image/*"
+              onChange={handleImageChange}
+              className="w-full text-ink-soft file:mr-3 file:min-h-[3rem] file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-leaf file:bg-white file:px-4 file:font-bold file:text-leaf"
+            />
+            {(imageFile || importedImage) && (
+              <button
+                type="button"
+                onClick={() => (imageFile ? clearFile() : setImportedImage(''))}
+                className="text-link min-h-[2.75rem]"
+              >
+                {imageFile ? 'Remove chosen photo' : 'Remove imported photo'}
+              </button>
+            )}
+          </div>
+
+          <fieldset>
+            <legend className={label}>Tags</legend>
+            <div className="flex flex-wrap gap-2">
+              {tags.map((tag) => (
+                <label
+                  key={tag}
+                  className="chip cursor-pointer gap-2 has-[:checked]:border-leaf has-[:checked]:bg-leaf-pale has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-leaf"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedTags.includes(tag)}
+                    onChange={() => handleTagChange(tag)}
+                    className="h-4 w-4 accent-leaf"
+                  />
+                  {tag}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div>
+            <label htmlFor="author" className={label}>Whose recipe is it?</label>
             <input
               type="text"
               id="author"
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
-              placeholder="Author"
               required
-              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="field"
             />
           </div>
+
           <div>
-            <label htmlFor="link" className="block text-sm font-medium text-gray-700 mb-1">Link (optional)</label>
-            <input
-              type="text"
-              id="link"
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-              placeholder="Link (optional)"
-              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-            />
+            <label htmlFor="link" className={label}>Link or source (optional)</label>
+            <input type="text" id="link" value={link} onChange={(e) => setLink(e.target.value)} className="field" />
           </div>
-        </div>
 
-        <div>
-          <label htmlFor="image" className="block text-sm font-medium text-gray-700 mb-1">Add an image (optional)</label>
-          <input
-            type="file"
-            id="image"
-            accept="image/*"
-            onChange={handleImageChange}
-            className="w-full p-2 border border-gray-300 rounded-md"
-          />
-          {importedImage && !imageFile && (
-            <div className="mt-3">
-              {/* A plain img, since next/image only allows our own bucket */}
-              <img
-                src={importedImage}
-                alt="Imported recipe photo"
-                referrerPolicy="no-referrer"
-                className="max-h-64 rounded-md"
-              />
-              <p className="text-sm text-gray-500 mt-2">
-                Imported photo. Choose a file above to use a different one, or{' '}
-                <button type="button" onClick={() => setImportedImage('')} className="underline">remove it</button>.
+          <div className="space-y-3 border-t border-line pt-6">
+            <button type="submit" disabled={isUploading} className="button w-full text-lg">
+              {isUploading ? 'Saving...' : isUpdating ? 'Save changes' : 'Save recipe'}
+            </button>
+            {savedSlug && (
+              <p role="status" className="message border-leaf bg-leaf-pale">
+                {isUpdating ? 'Your changes are saved.' : 'Your recipe is in the cookbook.'}{' '}
+                <Link href={`/recipes/${savedSlug}`} className="text-link">See the recipe</Link>
               </p>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <h2 className="text-xl font-semibold mb-3 text-green-600">Select Tags</h2>
-          <div className="flex flex-wrap gap-2">
-            {availableTags.map((tag) => (
-              <label key={tag} className="inline-flex items-center">
-                <input
-                  type="checkbox"
-                  checked={selectedTags.includes(tag)}
-                  onChange={() => handleTagChange(tag)}
-                  className="form-checkbox h-5 w-5 text-green-600"
-                />
-                <span className="ml-2 text-gray-700">{tag}</span>
-              </label>
-            ))}
+            )}
+            {error && <ErrorMessage>{error}</ErrorMessage>}
+            {isUpdating && (
+              <button
+                type="button"
+                onClick={handleDeleteRecipe}
+                className="min-h-[3rem] w-full rounded-lg font-bold text-tomato transition-colors hover:bg-tomato-pale"
+              >
+                Delete recipe
+              </button>
+            )}
           </div>
-          <p className="text-sm text-gray-500 mt-2">Select one or more tags for your recipe.</p>
         </div>
-
-        <button
-          type="submit"
-          disabled={isUploading}
-          className="w-full py-3 bg-green-600 text-white font-semibold rounded-md hover:bg-green-700 transition duration-200"
-        >
-          {isUploading ? `${isUpdating ? 'Updating' : 'Creating'} Recipe...` : `${isUpdating ? 'Update' : 'Create'} Recipe`}
-          </button>
-          {existingRecipe && (
-        <button
-          type="button"
-          onClick={handleDeleteRecipe}
-          className="mt-4 ml-4 px-4  py-2 bg-red-500 text-white rounded-md hover:bg-red-600 transition duration-200"
-        >
-          Delete Recipe
-        </button>
-      )}
       </form>
-
-      {error && (
-        <div className="mt-4 p-3 bg-red-100 text-red-700 rounded-md">
-          {error}
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="mt-8 p-3 mx-auto bg-green-100 text-green-700 rounded-md">
-          {successMessage}
-        </div>
-      )}
     </div>
   );
 };
