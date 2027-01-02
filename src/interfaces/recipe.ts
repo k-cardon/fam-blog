@@ -8,6 +8,7 @@ export type Recipe = {
   author: string; 
   link?: string; 
   image?: string; 
+  servings?: number | null;
   tags: string[]; 
   date: string; 
   canEdit?: boolean;

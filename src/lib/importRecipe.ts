@@ -3,6 +3,7 @@ import https from "node:https";
 import dns from "node:dns";
 import net from "node:net";
 import zlib from "node:zlib";
+import { parseYield } from "@/lib/servings";
 
 export type ImportedRecipe = {
   title: string;
@@ -10,6 +11,7 @@ export type ImportedRecipe = {
   instructions: string;
   link: string;
   image?: string;
+  servings?: number;
 };
 
 // An error whose message is safe to show to the user.
@@ -197,7 +199,11 @@ function parseMarkup(page: string, link: string): ImportedRecipe | null {
     .map((item) => lines(item).join(" "))
     .filter(Boolean);
   const instructions = first(["itemprop", "recipeInstructions"], ["class", "e-instructions"]).flatMap(lines).join("\n");
-  return title && (ingredients.length || instructions) ? { title, ingredients, instructions, link } : null;
+  const servings = parseYield([
+    ...first(["itemprop", "recipeYield"], ["itemprop", "yield"], ["class", "p-yield"]).map((item) => lines(item).join(" ")),
+    ...metaContents(html, ["recipeYield"]),
+  ]);
+  return title && (ingredients.length || instructions) ? { title, ingredients, instructions, link, servings } : null;
 }
 
 function imageUrls(node: any): string[] {
@@ -206,11 +212,11 @@ function imageUrls(node: any): string[] {
   return node && typeof node === "object" ? imageUrls(node.url ?? node.contentUrl) : [];
 }
 
-// The page's link-preview photo, which is nearly always the hero photo.
-function previewImage(html: string): string[] {
-  for (const name of ["og:image", "og:image:secure_url", "twitter:image"]) {
+// The content of the first named <meta> tag that has any.
+function metaContents(html: string, names: string[]): string[] {
+  for (const name of names) {
     for (const [tag] of Array.from(html.matchAll(/<meta\b[^>]*>/gi))) {
-      if (!new RegExp(`\\s(?:property|name)=["']?${name}["'\\s/>]`, "i").test(tag)) continue;
+      if (!new RegExp(`\\s(?:property|name|itemprop)=["']?${name}["'\\s/>]`, "i").test(tag)) continue;
       const content = tag.match(/\scontent=(?:"([^"]*)"|'([^']*)')/i);
       const found = lines(content?.[1] ?? content?.[2]);
       if (found.length) return found;
@@ -218,6 +224,9 @@ function previewImage(html: string): string[] {
   }
   return [];
 }
+
+// The page's link-preview photo, which is nearly always the hero photo.
+const previewImage = (html: string) => metaContents(html, ["og:image", "og:image:secure_url", "twitter:image"]);
 
 // WordPress names its cropped copies like photo-225x225.jpg, so prefer the original, then the widest crop.
 function pickImage(candidates: string[], link: string): string | undefined {
@@ -252,7 +261,7 @@ export function parseRecipe(html: string, link: string): ImportedRecipe {
     const instructions = steps(recipe.recipeInstructions).join("\n");
     if (title && (ingredients.length || instructions)) {
       const image = pickImage(imageUrls(recipe.image), link) ?? pickImage(previewImage(html), link);
-      return { title, ingredients, instructions, link, image };
+      return { title, ingredients, instructions, link, image, servings: parseYield(recipe.recipeYield ?? recipe.yield) };
     }
   }
   const recipe = parseMarkup(html, link);

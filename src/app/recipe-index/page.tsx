@@ -15,7 +15,7 @@ export default async function RecipesPage() {
   return (
     <div className="page pt-8 md:pt-12">
       <h1 className="mb-6 font-display text-4xl text-leaf-dark md:text-5xl">All recipes</h1>
-      <Suspense fallback={<RecipeGridSkeleton className="lg:grid-cols-3" />}>
+      <Suspense fallback={<RecipeGridSkeleton className="xl:grid-cols-3" />}>
         <Recipes />
       </Suspense>
     </div>

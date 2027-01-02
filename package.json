@@ -4,7 +4,8 @@
     "dev": "next",
     "start": "next start",
     "prisma": "prisma generate",
-    "build": "npm run prisma && next build"
+    "test": "node --experimental-strip-types --no-warnings --test src/lib/*.test.ts",
+    "build": "npm run prisma && node prisma/update-database.mjs && next build"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.654.0",

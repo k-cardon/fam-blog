@@ -3,6 +3,9 @@ import { cache } from "react";
 import { Recipe, RecipeSummary } from "@/interfaces/recipe";
 import { prisma } from "@/lib/prisma";
 
+// Recipes without a photo used to be given this stock picture.
+const withoutStockPhoto = (image: string | null) => (image && !/assets\/default\.jpe?g$/i.test(image) ? image : "");
+
 // Exposes canEdit instead of the owner's email address.
 export function toRecipe(recipe: DbRecipe, userEmail: string): Recipe {
   const { ownerEmail, ...rest } = recipe;
@@ -10,7 +13,7 @@ export function toRecipe(recipe: DbRecipe, userEmail: string): Recipe {
     ...rest,
     notes: recipe.notes || "",
     link: recipe.link || "",
-    image: recipe.image || "",
+    image: withoutStockPhoto(recipe.image),
     date: recipe.date.toISOString(),
     canEdit: ownerEmail === userEmail,
   };
@@ -27,7 +30,7 @@ export async function getRecipeSummaries(): Promise<RecipeSummary[]> {
     select: { slug: true, title: true, author: true, image: true, date: true, tags: true, ingredients: true },
     orderBy: { date: "desc" },
   });
-  return recipes.map((recipe) => ({ ...recipe, image: recipe.image || "", date: recipe.date.toISOString() }));
+  return recipes.map((recipe) => ({ ...recipe, image: withoutStockPhoto(recipe.image), date: recipe.date.toISOString() }));
 }
 
 // Cached within a request, since a page and its title both need the recipe.

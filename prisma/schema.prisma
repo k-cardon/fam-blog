@@ -24,6 +24,7 @@ model Recipe {
   ownerEmail    String?
   link          String?
   image         String?
+  servings      Int?
   tags          String[]
   date          DateTime @default(now())
 }
